@@ -1,0 +1,8 @@
+torch
+numpy
+tqdm
+requests
+scikit-learn
+sentencepiece
+matplotlib
+tokenizers
