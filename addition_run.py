@@ -18,7 +18,6 @@ from config import LlamaConfig
 
 from torch.nn import functional as F
 import torch.nn.functional as F
-from torch.optim import AdamW
 from tqdm import tqdm
 from torch.utils.data import Dataset
 from torch.utils.data.dataloader import DataLoader
@@ -44,6 +43,21 @@ def create_model(model_config):
 ###########################################
 # ----- Model Training and Validation ----- 
 ###########################################
+def mask_question_targets(targets, eq_token_id=12, ignore_index=-1):
+    masked = targets.clone()
+
+    for i in range(masked.size(0)):
+        eq_positions = (masked[i] == eq_token_id).nonzero(as_tuple=True)[0]
+
+        if len(eq_positions) == 0:
+            masked[i, :] = ignore_index
+            continue
+
+        eq_pos = eq_positions[0].item()
+        masked[i, :eq_pos + 1] = ignore_index
+
+    return masked
+
 def train_one_epoch(model, loader, optimizer, device):
     """
     Train the model for one epoch.
@@ -63,15 +77,34 @@ def train_one_epoch(model, loader, optimizer, device):
     Another Hint: 
         token id for "=" is 12. 
     """
-    # # todo
-    # model.train()
-    # total_loss = 0
-    # n_batches = 0
-    # for ...
+    model.train()
 
-    # return total_loss / n_batches
+    total_loss = 0.0
+    n_batches = 0
 
-    raise NotImplementedError
+    for x, y in tqdm(loader, desc="train", leave=False):
+        x = x.to(device)
+        y = y.to(device)
+
+        y_masked = mask_question_targets(y, eq_token_id=12, ignore_index=-1)
+
+        optimizer.zero_grad()
+
+        logits, _ = model(x, targets=y_masked)
+
+        loss = F.cross_entropy(
+            logits.reshape(-1, logits.size(-1)),
+            y_masked.reshape(-1),
+            ignore_index=-1
+        )
+
+        loss.backward()
+        optimizer.step()
+
+        total_loss += loss.item()
+        n_batches += 1
+
+    return total_loss / max(n_batches, 1)
 
 
 @torch.no_grad()
@@ -95,15 +128,29 @@ def evaluate_loss(model, loader, device):
     Another Hint: 
         token id for "=" is 12. 
     """
-    # todo
-    # model.eval()
-    # total_loss = 0
-    # n_batches = 0
-    # for ...
+    model.eval()
 
-    # return total_loss / n_batches
+    total_loss = 0.0
+    n_batches = 0
 
-    raise NotImplementedError
+    for x, y in tqdm(loader, desc="eval", leave=False):
+        x = x.to(device)
+        y = y.to(device)
+
+        y_masked = mask_question_targets(y, eq_token_id=12, ignore_index=-1)
+
+        logits, _ = model(x, targets=y_masked)
+
+        loss = F.cross_entropy(
+            logits.reshape(-1, logits.size(-1)),
+            y_masked.reshape(-1),
+            ignore_index=-1
+        )
+
+        total_loss += loss.item()
+        n_batches += 1
+
+    return total_loss / max(n_batches, 1)
 
 
 
