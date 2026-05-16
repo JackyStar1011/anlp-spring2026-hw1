@@ -14,15 +14,26 @@ def generate_addition_data(n):
     4) Repeat until n unique examples are collected
     5) Return the data formatted as strings of the form "a+b=c"
     """
-    # todo
-    # data = []
-    # ....
-    # return data
-    raise NotImplementedError
+    data = []
+    seen = set()
+
+    while len(data) < n:
+        a = random.randint(1000, 9999)
+        b = random.randint(1000, 9999)
+
+        key = tuple(sorted((a, b)))
+        if key in seen:
+            continue
+
+        seen.add(key)
+        c = a + b
+        data.append(f"{a}+{b}={c}")
+
+    return data
 
 def generate_dataset(n, filename, save_dir="data"):
     data = generate_addition_data(n)
-    os.makedirs('data', exist_ok=True)
+    os.makedirs(save_dir, exist_ok=True)
     filepath = os.path.join(save_dir, filename)
     with open(filepath, 'w') as f:
         f.write('\n'.join(data))
