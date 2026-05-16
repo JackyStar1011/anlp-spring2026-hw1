@@ -1,4 +1,5 @@
 from typing import Callable, Iterable, Tuple
+import math
 
 import torch
 from torch.optim import Optimizer
@@ -32,35 +33,53 @@ class AdamW(Optimizer):
             loss = closure()
 
         for group in self.param_groups:
+            if group["max_grad_norm"] is not None:
+                torch.nn.utils.clip_grad_norm_(
+                    group["params"],
+                    group["max_grad_norm"]
+                )
 
-            # TODO: Clip gradients if max_grad_norm is set
-            if group['max_grad_norm'] is not None:
-                raise NotImplementedError()
-            
             for p in group["params"]:
                 if p.grad is None:
                     continue
+
                 grad = p.grad.data
+
                 if grad.is_sparse:
                     raise RuntimeError("Adam does not support sparse gradients, please consider SparseAdam instead")
 
-                raise NotImplementedError()
-
-                # State should be stored in this dictionary
                 state = self.state[p]
 
-                # TODO: Access hyperparameters from the `group` dictionary
-                alpha = group["lr"]
+                if len(state) == 0:
+                    state["step"] = 0
+                    state["exp_avg"] = torch.zeros_like(p.data)
+                    state["exp_avg_sq"] = torch.zeros_like(p.data)
 
-                # TODO: Update first and second moments of the gradients
+                exp_avg = state["exp_avg"]
+                exp_avg_sq = state["exp_avg_sq"]
 
-                # TODO: Bias correction
-                # Please note that we are using the "efficient version" given in Algorithm 2 
-                # https://arxiv.org/pdf/1711.05101
+                beta1, beta2 = group["betas"]
+                lr = group["lr"]
+                eps = group["eps"]
+                weight_decay = group["weight_decay"]
+                correct_bias = group["correct_bias"]
 
-                # TODO: Update parameters
+                state["step"] += 1
 
-                # TODO: Add weight decay after the main gradient-based updates.
-                # Please note that the learning rate should be incorporated into this update.
+                exp_avg.mul_(beta1).add_(grad, alpha=1.0 - beta1)
+                exp_avg_sq.mul_(beta2).addcmul_(grad, grad, value=1.0 - beta2)
+
+                denom = exp_avg_sq.sqrt().add_(eps)
+
+                step_size = lr
+                if correct_bias:
+                    bias_correction1 = 1.0 - beta1 ** state["step"]
+                    bias_correction2 = 1.0 - beta2 ** state["step"]
+                    step_size = lr * math.sqrt(bias_correction2) / bias_correction1
+
+                p.data.addcdiv_(exp_avg, denom, value=-step_size)
+
+                if weight_decay > 0.0:
+                    p.data.add_(p.data, alpha=-lr * weight_decay)
 
         return loss
