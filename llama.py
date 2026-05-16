@@ -41,8 +41,9 @@ class LayerNorm(torch.nn.Module):
         Returns:
             torch.Tensor: The normalized tensor.
         """
-        # todo
-        raise NotImplementedError
+        mean = x.mean(dim=-1, keepdim=True)
+        var = x.var(dim=-1, keepdim=True, unbiased=False)
+        return (x - mean) / torch.sqrt(var + self.eps)
 
     def forward(self, x):
         """
@@ -105,8 +106,22 @@ class Attention(nn.Module):
         An optimal implementation will compute attention for all heads
         jointly using matrix/tensor operations.
         '''
-        # todo
-        raise NotImplementedError
+        _, _, seqlen, _ = query.shape
+
+        scores = torch.matmul(query, key.transpose(-2, -1))
+        scores = scores / math.sqrt(self.head_dim)
+
+        if self.causal:
+            mask = self.causal_mask[:seqlen, :seqlen].to(
+                device=scores.device,
+                dtype=torch.bool
+            )
+            scores = scores.masked_fill(~mask, float("-inf"))
+
+        attn = F.softmax(scores, dim=-1)
+        attn = self.attn_dropout(attn)
+
+        return torch.matmul(attn, value)
 
 
     def forward(
@@ -210,8 +225,9 @@ class LlamaLayer(nn.Module):
         5) add a residual connection from the unnormalized self-attention output to the
            output of the feed-forward network
         '''
-        # todo
-        raise NotImplementedError
+        h = x + self.attention(self.attention_norm(x))
+        out = h + self.feed_forward(self.ffn_norm(h))
+        return out
 
 class Llama(LlamaPreTrainedModel):
     def __init__(self, config: LlamaConfig):
@@ -301,11 +317,22 @@ class Llama(LlamaPreTrainedModel):
                 6) Renormalize the remaining probabilities so they sum to 1.
                 7) Sample from this filtered probability distribution.
                 '''
-                # todo 
+                logits = logits / temperature
+                probs = F.softmax(logits, dim=-1)
 
-                raise NotImplementedError
+                sorted_probs, sorted_indices = torch.sort(probs, dim=-1, descending=True)
+                cumulative_probs = torch.cumsum(sorted_probs, dim=-1)
+
+                sorted_mask = cumulative_probs > top_p
+                sorted_mask[..., 1:] = sorted_mask[..., :-1].clone()
+                sorted_mask[..., 0] = False
+
+                sorted_probs = sorted_probs.masked_fill(sorted_mask, 0.0)
+                sorted_probs = sorted_probs / sorted_probs.sum(dim=-1, keepdim=True)
+
+                sampled_pos = torch.multinomial(sorted_probs, num_samples=1)
                 # map to original vocab indices
-                idx_next = None
+                idx_next = torch.gather(sorted_indices, dim=-1, index=sampled_pos)
             
             # append sampled index to the running sequence and continue
             idx = torch.cat((idx, idx_next), dim=1)
